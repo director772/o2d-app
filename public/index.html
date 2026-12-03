@@ -3563,11 +3563,11 @@ window.O2D = window.O2D || {};
    Screen_TimeSettings.html  —  Kaam ka time (sirf Director)
   ============================================================
    Mera Account → "Kaam ka time"
-   - Har step ka time (ghante / Maal Ready: kitne baje tak)
+   - Har step: Ghante / Din / Fixed time (kitne din baad kitne baje tak)
    - Office khulne / band hone ka time
    - Hafte mein chhutti ke din
    - Tyohar / chhutti ki tareekhein
-   Save → Sheet (FMS row 5, Config, Holidays) → sab deadline usi hisaab se
+   Save → Sheet (FMS row 5 + Planned formula, Config, Holidays) → app aur Sheet ek jaisa
   ============================================================
 -->
 <script>
@@ -3575,6 +3575,7 @@ window.O2D = window.O2D || {};
   'use strict';
 
   const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const TYPES = [['hours', 'Ghante'], ['days', 'Din'], ['fixed', 'Fixed time']];
 
   A.screens.timeSettings = {
     render: function (view) {
@@ -3591,32 +3592,47 @@ window.O2D = window.O2D || {};
 
       function dayOpts(sel) {
         let h = '';
-        for (let i = 0; i <= 7; i++) h += '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + (i === 0 ? 'Usi din' : i + ' kaam ke din baad') + '</option>';
+        for (let i = 0; i <= 10; i++) h += '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + (i === 0 ? 'Usi din' : i + ' kaam ke din baad') + '</option>';
         return h;
       }
 
+      function stepBox(s, i) {
+        const types = s.onlyFixed ? [['fixed', 'Fixed time']] : TYPES;
+        return '<div class="field ts-step" data-i="' + i + '" style="padding:12px 0;border-bottom:1px dashed var(--border-strong);margin:0">' +
+          '<label style="font-size:15px">' + A.esc(s.label) + '</label>' +
+          (types.length > 1 ? '<div class="choices" style="margin-bottom:10px">' + types.map(function (t) {
+            return '<button type="button" class="choice' + (s.type === t[0] ? ' on' : '') + '" data-type="' + t[0] + '">' + t[1] + '</button>';
+          }).join('') + '</div>' : '') +
+          '<div class="ts-in" data-show="hours"><div class="row" style="gap:8px;align-items:center">' +
+            '<input type="number" class="input" min="0.25" max="500" step="0.25" data-k="hours" value="' + (s.hours == null ? '' : s.hours) + '" style="max-width:120px"><span class="muted">kaam ke ghante</span></div>' +
+            '<div class="hint">Pichhla kaam hone ke baad office ke itne ghante mein.</div></div>' +
+          '<div class="ts-in" data-show="days"><div class="row" style="gap:8px;align-items:center">' +
+            '<input type="number" class="input" min="0.5" max="60" step="0.5" data-k="days" value="' + (s.days == null ? '' : s.days) + '" style="max-width:120px"><span class="muted">kaam ke din</span></div>' +
+            '<div class="hint">1 din = office ke ' + data.dayHours + ' ghante. Pichhla kaam jis time hua, utne din baad usi time tak. Chhutti ke din nahi gine jaate.</div></div>' +
+          '<div class="ts-in" data-show="fixed"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">' +
+            '<select class="select" data-k="fdays" style="max-width:200px">' + dayOpts(s.fdays || 0) + '</select>' +
+            '<input type="time" class="input" data-k="time" value="' + A.esc(s.time || '19:00') + '" style="max-width:140px"><span class="muted">baje tak</span></div>' +
+            '<div class="hint">' + (s.key === 'MAAL_READY' ? '"Maal Kab Aayega" wali tareekh se gina jaata hai.' : 'Pichhla kaam jis din hua, us din se gina jaata hai.') + '</div></div>' +
+        '</div>';
+      }
+
+      function syncBox(box, type) {
+        A.$$('.ts-in', box).forEach(function (x) { x.classList.toggle('hide', x.getAttribute('data-show') !== type); });
+        A.$$('[data-type]', box).forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-type') === type); });
+      }
+
       function draw() {
-        A.$('.screen-sub', view).textContent = 'Har kaam ki deadline yahan se tay hoti hai';
+        A.$('.screen-sub', view).textContent = 'Har kaam ki deadline yahan se tay hoti hai — Sheet mein bhi wahi';
         let h = '<div class="panel"><h3 style="margin-top:0">Har kaam ka time</h3>' +
-          '<p class="muted small" style="margin-top:0">Ghante = office time ke andar kitne ghante mein kaam ho jaana chahiye (pichhla kaam hone ke baad se).</p>';
-        data.steps.forEach(function (s, i) {
-          if (s.type === 'hours') {
-            h += '<div class="field"><label>' + A.esc(s.label) + '</label>' +
-              '<div class="row" style="gap:8px;align-items:center"><input type="number" min="0.25" max="200" step="0.25" data-h="' + i + '" value="' + (s.hours == null ? '' : s.hours) + '" style="max-width:120px"><span class="muted">ghante</span></div></div>';
-          } else {
-            h += '<div class="field"><label>' + A.esc(s.label) + '</label>' +
-              '<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><input type="time" data-t="' + i + '" value="' + A.esc(s.time) + '" style="max-width:140px">' +
-              '<span class="muted">tak,</span><select data-d="' + i + '" style="max-width:200px">' + dayOpts(s.days) + '</select></div>' +
-              '<div class="hint">"Maal Kab Aayega" wali tareekh se gina jaata hai.</div></div>';
-          }
-        });
-        h += '</div>';
+          '<p class="muted small" style="margin-top:0">Har kaam ke liye chuno: <b>Ghante</b>, <b>Din</b>, ya <b>Fixed time</b> (jaise 1 din baad shaam 7 baje tak).</p>' +
+          data.steps.map(stepBox).join('') + '</div>';
 
         h += '<div class="panel"><h3 style="margin-top:0">Office ka time</h3>' +
           '<div class="row" style="gap:12px;flex-wrap:wrap">' +
-            '<div class="field" style="flex:1;min-width:140px"><label>Khulta hai</label><input type="time" id="ts-open" value="' + A.esc(data.open) + '"></div>' +
-            '<div class="field" style="flex:1;min-width:140px"><label>Band hota hai</label><input type="time" id="ts-close" value="' + A.esc(data.close) + '"></div>' +
+            '<div class="field" style="flex:1;min-width:140px"><label>Khulta hai</label><input type="time" class="input" id="ts-open" value="' + A.esc(data.open) + '"></div>' +
+            '<div class="field" style="flex:1;min-width:140px"><label>Band hota hai</label><input type="time" class="input" id="ts-close" value="' + A.esc(data.close) + '"></div>' +
           '</div>' +
+          '<div class="hint" style="margin:-8px 0 12px">Office ka time badla toh "Din" wale kaam ke ghante apne aap naye hisaab se ho jaayenge.</div>' +
           '<label style="font-weight:600;display:block;margin:6px 0">Hafte mein chhutti (tick = chhutti)</label>' +
           '<div class="row" style="gap:8px;flex-wrap:wrap">' +
             DAYS.map(function (d, i) {
@@ -3629,15 +3645,30 @@ window.O2D = window.O2D || {};
           '<p class="muted small" style="margin-top:0">In din office band — deadline aage khisak jaati hai, ghanti nahi bajti.</p>' +
           '<div id="ts-hol"></div>' +
           '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">' +
-            '<input type="date" id="ts-hd" style="max-width:170px">' +
-            '<input type="text" id="ts-hn" placeholder="Jaise: Diwali" style="flex:1;min-width:140px">' +
+            '<input type="date" class="input" id="ts-hd" style="max-width:170px">' +
+            '<input type="text" class="input" id="ts-hn" placeholder="Jaise: Diwali" style="flex:1;min-width:140px">' +
             '<button class="btn btn-ghost" id="ts-hadd">+ Jodo</button>' +
           '</div></div>';
 
-        h += '<div class="note" style="margin-bottom:12px">Naya time sirf <b>baaki aur naye</b> orders pe lagega. Jo kaam ho chuka hai uski deadline nahi badlegi.</div>' +
+        h += '<div class="note" style="margin-bottom:12px">Naya time sirf <b>baaki aur naye</b> orders pe lagega. Jo kaam ho chuka hai uski deadline nahi badlegi. Sheet ki row 5 aur Planned formula bhi isi hisaab se badal jaate hain.</div>' +
           '<button class="btn btn-main btn-block" id="ts-save">Save karo</button>';
 
         A.$('#ts-body', view).innerHTML = h;
+        A.$$('.ts-step', view).forEach(function (box) {
+          const s = data.steps[+box.getAttribute('data-i')];
+          syncBox(box, s.type);
+          A.$$('[data-type]', box).forEach(function (b) {
+            b.onclick = function () {
+              const t = b.getAttribute('data-type');
+              // Ghante ↔ Din badalte waqt number bhi badal do (taaki deadline wahi rahe)
+              const hIn = A.$('[data-k="hours"]', box), dIn = A.$('[data-k="days"]', box);
+              if (t === 'days' && hIn.value && !dIn.value) dIn.value = Math.round(Number(hIn.value) / data.dayHours * 100) / 100;
+              if (t === 'hours' && dIn.value && !hIn.value) hIn.value = Math.round(Number(dIn.value) * data.dayHours * 100) / 100;
+              s.type = t;
+              syncBox(box, t);
+            };
+          });
+        });
         drawHol();
         A.$('#ts-hadd', view).onclick = function () {
           const d = A.$('#ts-hd', view).value, n = A.$('#ts-hn', view).value.trim();
@@ -3667,13 +3698,17 @@ window.O2D = window.O2D || {};
       }
 
       function save() {
-        const steps = data.steps.map(function (s, i) {
-          if (s.type === 'hours') return { key: s.key, hours: Number(A.$('[data-h="' + i + '"]', view).value) };
-          return { key: s.key, time: A.$('[data-t="' + i + '"]', view).value, days: Number(A.$('[data-d="' + i + '"]', view).value) };
-        });
-        for (let i = 0; i < steps.length; i++) {
-          if (data.steps[i].type === 'hours' && !(steps[i].hours > 0)) return A.toast('"' + data.steps[i].label + '" ke ghante bharo.', 'err');
-          if (data.steps[i].type === 'fixed' && !steps[i].time) return A.toast('"' + data.steps[i].label + '" ka time bharo.', 'err');
+        const steps = [];
+        const boxes = A.$$('.ts-step', view);
+        for (let j = 0; j < boxes.length; j++) {
+          const box = boxes[j];
+          const s = data.steps[+box.getAttribute('data-i')];
+          const val = function (k) { return A.$('[data-k="' + k + '"]', box).value; };
+          const x = { key: s.key, type: s.type };
+          if (s.type === 'hours') { x.hours = Number(val('hours')); if (!(x.hours > 0)) return A.toast('"' + s.label + '" ke ghante bharo.', 'err'); }
+          else if (s.type === 'days') { x.days = Number(val('days')); if (!(x.days > 0)) return A.toast('"' + s.label + '" ke din bharo.', 'err'); }
+          else { x.time = val('time'); x.fdays = Number(val('fdays')); if (!x.time) return A.toast('"' + s.label + '" ka time bharo.', 'err'); }
+          steps.push(x);
         }
         const offDays = DAYS.map(function (d, i) { return A.$('[data-off="' + i + '"]', view).checked; });
         if (offDays.every(Boolean)) return A.toast('Kam se kam ek din kaam ka hona chahiye.', 'err');

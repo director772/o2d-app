@@ -177,8 +177,9 @@ export function plannedFor(C, o, key) {
   if (w.tat !== null && w.tat !== undefined && !isNaN(tat)) return addWorkingMinutes(C, prevActual, tat * 60);
   const m = String(w.text || '').match(/(\d{1,2}):(\d{2}).*?\+\s*(\d+)/);
   if (m) {
+    // Maal Ready: "Maal Kab Aayega" ki tareekh se; baaki steps: pichhla kaam hone ke din se (Sheet jaisa)
     const stock = stateStep(o, 'STOCK_CHECK');
-    const mk = stock && stock.fields && stock.fields.MAAL_KAB_AAYEGA;
+    const mk = key === 'MAAL_READY' && stock && stock.fields && stock.fields.MAAL_KAB_AAYEGA;
     const base = mk && mk.d ? mk.d : prevActual;
     let k = dayKey(base);
     for (let i = 0; i < Number(m[3]); i++) { k = nextDayKey(k); while (!isWorkingDayKey(C, k)) k = nextDayKey(k); }   // Sheet ke WORKDAY.INTL jaisa
