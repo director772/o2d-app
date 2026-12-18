@@ -1411,13 +1411,27 @@ window.O2D = window.O2D || {};
           item.uploadId = r.uploadId;
           const size = r.chunkBytes;
           // Tez raasta: video ka tukda seedha (bina badle) Cloudflare → Drive
+          // XHR: tukda jaate-jaate bhi % badhta rahe (fetch mein upload ka % nahi milta)
           function sendDirect(offset, end) {
-            return fetch('/api/video-chunk?u=' + encodeURIComponent(item.uploadId) + '&offset=' + offset + '&total=' + f.size, {
-              method: 'POST', headers: { 'X-O2D-Token': A.token() }, body: f.slice(offset, end)
-            }).then(function (res) { return res.json(); }).then(function (j) {
-              if (!j || !j.ok) throw new Error((j && j.error) || 'Video ka tukda nahi gaya.');
-              return j.data;
-            }, function () { throw new Error('Internet ruk gaya — video dobara try ho rahi hai.'); });
+            return new Promise(function (ok, bad) {
+              const x = new XMLHttpRequest();
+              x.open('POST', '/api/video-chunk?u=' + encodeURIComponent(item.uploadId) + '&offset=' + offset + '&total=' + f.size);
+              x.setRequestHeader('X-O2D-Token', A.token());
+              x.timeout = 10 * 60 * 1000;
+              x.upload.onprogress = function (e) {
+                if (!e.lengthComputable) return;
+                const p = Math.min(99, Math.floor(((offset + e.loaded) / f.size) * 100));
+                if (p !== item.pct) { item.pct = p; draw(); }
+              };
+              x.onload = function () {
+                let j = null;
+                try { j = JSON.parse(x.responseText); } catch (e) {}
+                if (!j || !j.ok) return bad(new Error((j && j.error) || 'Video ka tukda nahi gaya.'));
+                ok(j.data);
+              };
+              x.onerror = x.ontimeout = function () { bad(new Error('Internet ruk gaya — video dobara try ho rahi hai.')); };
+              x.send(f.slice(offset, end));
+            });
           }
           function sendFrom(offset, tries) {
             if (list.indexOf(item) < 0) return Promise.resolve();          // beech mein hata di
@@ -1466,7 +1480,8 @@ window.O2D = window.O2D || {};
                     : it.status === 'err' ? 'Ruk gayi'
                     : it.status === 'check' ? 'Check...'
                     : it.status === 'wait' ? 'Line mein'
-                    : it.status === 'small' ? 'Chhoti ho rahi ' + it.pct + '%' : 'Upload ' + it.pct + '%';
+                    : it.status === 'small' ? 'Chhoti ho rahi ' + it.pct + '%'
+                    : 'Upload ' + it.pct + '%' + (it.small ? ' · ' + Math.max(1, Math.round(it.small.size / 1048576)) + ' MB' : '');
         const col = it.status === 'done' ? 'var(--green)' : (it.status === 'err' ? 'var(--red)' : 'var(--brand)');
         d.innerHTML =
           '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:' + col + ';font-size:12px;font-weight:600;background:var(--grey-bg)">' +
