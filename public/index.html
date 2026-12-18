@@ -1313,8 +1313,9 @@ window.O2D = window.O2D || {};
   const SHRINK_LIB = '/vendor/mediabunny-1.66.5.min.mjs';
   const SHRINK_OVER = 20 * 1048576;          // 20 MB se chhoti video waise hi bhej do
   let shrinkLib = null;
+  const SHRINK_ON = false;                   // band: staff ke phone pe chhoti karne ke baad save atak raha tha — asli video hi jaati hai (pehle jaisa)
   function shrinkVideo(file, onPct) {
-    if (file.size <= SHRINK_OVER || typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') return Promise.resolve(file);
+    if (!SHRINK_ON || file.size <= SHRINK_OVER || typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') return Promise.resolve(file);
     if (!shrinkLib) shrinkLib = import(SHRINK_LIB);
     return shrinkLib.then(function (MB) {
       return MB.canEncodeVideo('avc').then(function (ok) {

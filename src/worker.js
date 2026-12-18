@@ -23,7 +23,7 @@ const WRITE_LABEL = {
   editOrder: 'Order badla', editStep: 'Step badla', undoStep: 'Step wapas khola', addOrderPhotos: 'Parchi photo'
 };
 const PART = 900000;                 // bada payload (photo) D1 mein tukdon mein
-const VIDEO_CHUNK = 4 * 1024 * 1024;   // chhote tukde: % jaldi badhe, tukda fail ho toh kam dobara bhejna pade
+const VIDEO_CHUNK = 16 * 1024 * 1024;   // pehle jaisa
 
 let tablesReady = false;
 let MEM = null;                      // { ver, M }
