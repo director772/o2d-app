@@ -1306,6 +1306,51 @@ window.O2D = window.O2D || {};
   function mmss(s) { s = Math.round(s || 0); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
 
   /**
+   * Video chhoti karo (phone pe hi, upload se pehle):
+   *  - 720p, 30 fps, ~2 Mbps → 1 minute ≈ 15 MB (phone ki asli video 300-400 MB hoti hai)
+   *  - phone ka hardware encoder (WebCodecs) — screen khuli rakhni hai
+   *  - phone support na kare / kuch bhi gadbad → asli video hi jaati hai (pehle jaisa)
+   */
+  const SHRINK_LIB = '/vendor/mediabunny-1.66.5.min.mjs';
+  const SHRINK_OVER = 20 * 1048576;          // 20 MB se chhoti video waise hi bhej do
+  let shrinkLib = null;
+  function shrinkVideo(file, onPct) {
+    if (file.size <= SHRINK_OVER || typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') return Promise.resolve(file);
+    if (!shrinkLib) shrinkLib = import(SHRINK_LIB);
+    return shrinkLib.then(function (MB) {
+      return MB.canEncodeVideo('avc').then(function (ok) {
+        if (!ok) return file;
+        const input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS });
+        const target = new MB.BufferTarget();
+        const output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: target });
+        return MB.Conversion.init({
+          input: input, output: output, tracks: 'primary',
+          video: function (t) {
+            const w = t.displayWidth, h = t.displayHeight, s = Math.min(w, h);
+            const o = { codec: 'avc', bitrate: 2000000, frameRate: 30, forceTranscode: true };
+            if (s > 720) {
+              const k = 720 / s;
+              o.width = Math.round(w * k / 2) * 2; o.height = Math.round(h * k / 2) * 2; o.fit = 'fill';
+            }
+            return o;
+          },
+          audio: { codec: 'aac' }        // phone ki AAC awaaz waise hi copy (dobara encode nahi)
+        }).then(function (conv) {
+          if (!conv.isValid) return file;
+          conv.onProgress = function (p) { onPct(Math.max(0, Math.min(99, Math.round(p * 100)))); };
+          return conv.execute().then(function () {
+            const buf = target.buffer;
+            if (!buf || buf.byteLength < 1000 || buf.byteLength >= file.size * 0.8) return file;   // faayda nahi → asli
+            const name = String(file.name || 'video').replace(/\.[^.]*$/, '') + '.mp4';
+            try { return new File([buf], name, { type: 'video/mp4' }); }
+            catch (e) { const b = new Blob([buf], { type: 'video/mp4' }); b.name = name; return b; }
+          });
+        });
+      });
+    }).catch(function () { return file; });   // kuch bhi gadbad → asli video
+  }
+
+  /**
    * Video ka dibba (Packing):
    *  - "Video banao" (camera) + "Gallery se video" (kai ek saath)
    *  - chunte hi upload shuru, har video pe % dikhta hai
@@ -1350,9 +1395,18 @@ window.O2D = window.O2D || {};
     }
 
     function upload(item) {
-      item.status = 'up'; item.pct = 0; item.err = ''; draw();
-      const f = item.file;
-      return A.api('videoStart', { orderId: opts.orderId, name: f.name, mimeType: f.type || 'video/mp4', size: f.size, seconds: item.sec })
+      item.err = '';
+      let f = null;
+      // Pehle phone pe hi chhoti (ek baar; dobara try pe wahi chhoti wali)
+      const prep = item.small ? Promise.resolve(item.small)
+        : (item.status = 'small', item.pct = 0, draw(), shrinkVideo(item.file, function (p) { item.pct = p; draw(); }));
+      return prep
+        .then(function (small) {
+          if (list.indexOf(item) < 0) throw new Error('hata di');
+          item.small = small; f = small;
+          item.status = 'up'; item.pct = 0; draw();
+          return A.api('videoStart', { orderId: opts.orderId, name: f.name || item.file.name, mimeType: f.type || 'video/mp4', size: f.size, seconds: item.sec });
+        })
         .then(function (r) {
           item.uploadId = r.uploadId;
           const size = r.chunkBytes;
@@ -1411,13 +1465,14 @@ window.O2D = window.O2D || {};
         const label = it.status === 'done' ? 'Ho gayi ✓'
                     : it.status === 'err' ? 'Ruk gayi'
                     : it.status === 'check' ? 'Check...'
-                    : it.status === 'wait' ? 'Line mein' : it.pct + '%';
+                    : it.status === 'wait' ? 'Line mein'
+                    : it.status === 'small' ? 'Chhoti ho rahi ' + it.pct + '%' : 'Upload ' + it.pct + '%';
         const col = it.status === 'done' ? 'var(--green)' : (it.status === 'err' ? 'var(--red)' : 'var(--brand)');
         d.innerHTML =
           '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:' + col + ';font-size:12px;font-weight:600;background:var(--grey-bg)">' +
             '<span style="width:22px;height:22px;display:block">' + VID_ICON + '</span>' +
             '<span>Video ' + (i + 1) + (it.sec ? ' · ' + mmss(it.sec) : '') + '</span><span>' + label + '</span></div>' +
-          (it.status === 'up' ? '<div style="position:absolute;left:0;bottom:0;height:4px;background:var(--brand);width:' + it.pct + '%"></div>' : '') +
+          (it.status === 'up' || it.status === 'small' ? '<div style="position:absolute;left:0;bottom:0;height:4px;background:var(--brand);width:' + it.pct + '%"></div>' : '') +
           '<button type="button" class="x" aria-label="Hatao">×</button>';
         A.$('.x', d).onclick = function (e) { e.stopPropagation(); remove(i); };
         if (it.status === 'err') {
@@ -1465,7 +1520,7 @@ window.O2D = window.O2D || {};
     draw();
     return {
       get: function () { return list.filter(function (x) { return x.status === 'done'; }).map(function (x) { return { fileId: x.fileId }; }); },
-      busy: function () { return list.some(function (x) { return x.status === 'up' || x.status === 'wait' || x.status === 'check'; }); },
+      busy: function () { return list.some(function (x) { return x.status === 'up' || x.status === 'small' || x.status === 'wait' || x.status === 'check'; }); },
       failed: function () { return list.some(function (x) { return x.status === 'err'; }); },
       count: function () { return list.length; }
     };
@@ -2279,7 +2334,7 @@ window.O2D = window.O2D || {};
              (f.key === 'PACKING_PHOTOS' ? '<div class="hint">Alag-alag angle se photo lo, taaki pcs aur packing saaf dikhe.</div>' : '') + '</div>';
         if (f.key === 'PACKING_PHOTOS') {
           h += '<div class="field"><label>Packing Video</label><div id="vk-PACKING"></div>' +
-               '<div class="hint">3 video tak, har video 1 minute tak. Chunte hi upload shuru — screen band mat karna.</div></div>' +
+               '<div class="hint">3 video tak, har video 1 minute tak. Video pehle phone pe chhoti hogi, phir upload — tab tak screen band mat karna.</div></div>' +
                '<div class="field"><label class="row" style="gap:10px;cursor:pointer;font-weight:500">' +
                '<input type="checkbox" id="in-skipMedia" style="width:20px;height:20px;flex:none"> Is baar photo / video skip karo</label>' +
                '<div class="hint">Tick nahi = kam se kam 1 photo ya 1 video zaroori. Skip Activity Log mein likha jaayega.</div></div>';
